@@ -1,4 +1,7 @@
 #include <stddef.h>
+#include <stdio.h>
+#include <sys/timer.h>
+#include "storage/translation_pack.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -585,6 +588,40 @@ int taiko_asset_override_path(const char *path, char *out, unsigned int cap) {
            append_str(out, cap, &n, tail);
 }
 
+/* Maps use exactly the same relative /data/ paths as whole-file overrides.
+ * Publish an ordinary read-only descriptor, so seeks, partial and asynchronous
+ * reads all see the same archive. Whole-file overrides take precedence. */
+static int try_translation(const char *path, int *fd, void *arg, uint64_t arg_size) {
+    static signed char state[OVERRIDE_SLOTS];
+    static uint32_t source_path_hash[OVERRIDE_SLOTS];
+    static volatile int build_lock;
+    char map_tail[PATH_MAX], map[PATH_MAX], cache[PATH_MAX];
+    const char *tail = path_find(path, "/data/");
+    if (!tail) return 0;
+    size_t len = strlen(tail);
+    if (len < 4 || strcmp(tail + len - 4, ".ddp") || len + 5 > sizeof(map_tail) || !override_index_ready()) return 0;
+    memcpy(map_tail, tail, len);
+    memcpy(map_tail + len, ".wdt", 5);
+    unsigned int slot = override_slot_of(map_tail);
+    if (!g_override_slots[slot]) return 0;
+    int n = snprintf(map, sizeof(map), "%s%s", g_override_root, map_tail);
+    if (n < 0 || (size_t)n >= sizeof(map)) return 0;
+    n = snprintf(cache, sizeof(cache), "%s/.translations/.cache-%u", g_override_root, slot);
+    if (n < 0 || (size_t)n >= sizeof(cache)) return 0;
+    while (__sync_lock_test_and_set(&build_lock, 1)) sys_timer_usleep(1000);
+    uint32_t identity = path_hash(path);
+    if (!state[slot] || source_path_hash[slot] != identity) {
+        state[slot] = translation_pack_build(path, map, g_override_root, cache) ? 1 : -1;
+        source_path_hash[slot] = identity;
+        dbg_print(state[slot] > 0 ? "[translation] prepared " : "[translation] rejected; using original ");
+        dbg_print(tail);
+        dbg_print("\n");
+    }
+    int opened = state[slot] > 0 && !cellFsOpen(cache, CELL_FS_O_RDONLY, fd, arg, arg_size);
+    __sync_lock_release(&build_lock);
+    return opened;
+}
+
 int taiko_enso_override_try_open(const char *path, int flags, int *fd,
                                  const void *arg, uint64_t size,
                                  int *out_rc) {
@@ -602,6 +639,10 @@ int taiko_enso_override_try_open(const char *path, int flags, int *fd,
                 *out_rc = rc;
             return 1;
         }
+    }
+    if (flags == CELL_FS_O_RDONLY && try_translation(path, fd, (void *)arg, size)) {
+        if (out_rc) *out_rc = CELL_FS_SUCCEEDED;
+        return 1;
     }
     return 0;
 }

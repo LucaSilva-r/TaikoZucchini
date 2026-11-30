@@ -415,3 +415,18 @@ does not distribute the Taiko game EBOOT, Sony SDK files, app loader keys, or ot
 
 Project code is released under the MIT license. Vendored dependencies and font
 assets keep their own licenses; see `THIRD_PARTY_NOTICES.md`.
+
+
+## Texture translation packs
+
+Export the saved Green texture replacements from Waddamburo with **File → Export TaikoZucchini translation pack…**.
+Extract the tar into the game directory containing `USRDIR`, keeping both
+`OVERRIDE/data/...` and the hidden `OVERRIDE/.translations/` folder. Restart the game after changing a pack.
+A loose whole-file override at the same archive path takes precedence.
+
+On the first read of each affected archive per session the plugin checks the original archive SHA-256,
+applies the verified texture payloads to a same-length cache file in `.translations`, and serves the
+cache for the rest of the session. Allow free space for a full copy of each affected DDP and temporary
+space while rebuilding. Missing blobs, a different game revision or a failed build fall back to the
+original archive. Remove the pack's .wdt maps to disable it; its hidden cache files can be deleted while
+the game is closed.
