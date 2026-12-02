@@ -424,9 +424,8 @@ Extract the tar into the game directory containing `USRDIR`, keeping both
 `OVERRIDE/data/...` and the hidden `OVERRIDE/.translations/` folder. Restart the game after changing a pack.
 A loose whole-file override at the same archive path takes precedence.
 
-On the first read of each affected archive per session the plugin checks the original archive SHA-256,
-applies the verified texture payloads to a same-length cache file in `.translations`, and serves the
-cache for the rest of the session. Allow free space for a full copy of each affected DDP and temporary
-space while rebuilding. Missing blobs, a different game revision or a failed build fall back to the
-original archive. Remove the pack's .wdt maps to disable it; its hidden cache files can be deleted while
-the game is closed.
+Packs patch DDP archives and NUT textures in place while the game reads them: the original file is
+opened as usual and the pack's payloads are spliced into each read that covers a patched range, so
+nothing is copied and there is no load-time cost. A pack only applies when the original file has the
+size it was exported from (different Green dumps differ, e.g. `entry`); otherwise the original is
+served unchanged. Missing blobs leave those bytes original. Remove the pack's .wdt maps to disable it.
